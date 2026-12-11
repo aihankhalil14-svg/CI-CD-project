@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GPA Calculator</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <!-- Change this heading to demonstrate automatic deployment. -->
+      <h1>GPA Calculator</h1>
+      <p>Add each course with its grade and credit hours.</p>
+
+      <form id="course-form" novalidate>
+        <label>Course <input id="course-name" autocomplete="off" /></label>
+        <label>Grade <select id="course-grade"></select></label>
+        <label>Credits <input id="course-credits" type="number" min="1" max="6" step="1" value="3" /></label>
+        <button type="submit">Add course</button>
+      </form>
+      <p id="error" role="alert"></p>
+
+      <ul id="course-list"></ul>
+      <p class="result">Your GPA: <output id="gpa">0.00</output></p>
+      <p id="standing"></p>
+    </main>
+    <footer>Version <span id="version">local</span></footer>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

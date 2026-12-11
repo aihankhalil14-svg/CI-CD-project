@@ -1,0 +1,127 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # adds a "Run workflow" button in the Actions tab
+
+# The workflow's GitHub token can only read the code.
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run the tests
+        run: npm test
+
+  build:
+    name: Build
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the site
+        run: npm run build
+
+      - name: Upload the build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy
+    needs: [test, build]
+    # Pull requests are tested and built, but only main is deployed.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Never run two deployments at the same time.
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: ${{ vars.LIVE_URL }}
+    steps:
+      # There is no checkout here: this job only has the built files.
+      - name: Download the build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: .vercel/output/static
+
+      # Vercel's format for a ready-made build: static files plus this config.
+      - name: Prepare the artifact for Vercel
+        run: |
+          echo '{ "version": 3 }' > .vercel/output/config.json
+          ls -R .vercel/output
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - name: Deploy to Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx --yes vercel@68.9.0 deploy --prebuilt --prod --yes
+
+      - name: Verify the live site
+        env:
+          LIVE_URL: ${{ vars.LIVE_URL }}
+        run: |
+          if [ -z "$LIVE_URL" ]; then
+            echo "::error::The LIVE_URL repository variable is not set."
+            exit 1
+          fi
+          url="${LIVE_URL%/}"
+          for attempt in $(seq 1 12); do
+            live=$(curl -fsS --max-time 10 "$url/version.json?check=$GITHUB_RUN_ID-$attempt" | jq -r .commit 2>/dev/null || true)
+            echo "Attempt $attempt: live=${live:-none} expected=$GITHUB_SHA"
+            if [ "$live" = "$GITHUB_SHA" ] && curl -fsS --max-time 10 -o /dev/null "$url/"; then
+              echo "Live: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The live site is not serving commit $GITHUB_SHA."
+          exit 1
